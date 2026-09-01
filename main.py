@@ -2,19 +2,20 @@ from fastapi.openapi.utils import status_code_ranges
 from fastapi import status
 import os
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from supabase import create_client, Client
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 
-# Load environment variables
+
 load_dotenv()
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
-# Create Supabase client
+
 supabase: Client = create_client(
     SUPABASE_URL,
     SUPABASE_KEY
@@ -22,9 +23,10 @@ supabase: Client = create_client(
 
 
 app = FastAPI()
+security = HTTPBearer()
 
 
-# Request model
+
 class RegisterRequest(BaseModel):
     email: str
     password: str
@@ -35,7 +37,6 @@ class LoginRequest(BaseModel):
 
 
 
-# Register endpoint
 @app.post("/register")
 def register_user(data: RegisterRequest):
 
@@ -77,6 +78,43 @@ def login_user(data:LoginRequest):
     )
 
 
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+
+    try:
+        response = supabase.auth.get_claims(jwt=token)
+
+        return response["claims"]
+
+    except Exception as e:
+        print("AUTH ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token"
+        )
+
+@app.get("/profile")
+def profile(current_user=Depends(get_current_user)):
+
+    return {
+        "message": "You are authenticated",
+        "claims": current_user
+    }
+
+
+
 @app.get("/")
 def home():
     return {"message": "FastAPI + Supabase Auth"}
+
+@app.get("/profile")
+def profile(current_user=Depends(get_current_user)):
+
+    return {
+        "message": "You are authenticated",
+        "user_id": current_user["sub"],
+        "email": current_user["email"]
+    }
